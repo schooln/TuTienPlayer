@@ -27,7 +27,60 @@ const apiDefault = String.fromEnvironment(
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(PlayerApp(await SharedPreferences.getInstance()));
+  final prefs = await SharedPreferences.getInstance();
+  const MethodChannel('tutien/player')
+      .setMethodCallHandler((call) => playerRequest(call, prefs));
+  runApp(PlayerApp(prefs));
+}
+
+Future<void> remember(SharedPreferences prefs, RowData entry) async {
+  final list = (prefs.getStringList('recent') ?? [])
+      .map((s) => jsonDecode(s) as RowData)
+      .where(
+        (r) => r['post'] != entry['post'] || r['chapter'] != entry['chapter'],
+      );
+  await prefs.setStringList(
+    'recent',
+    [entry, ...list].take(30).map(jsonEncode).toList(),
+  );
+}
+
+Future<dynamic> playerRequest(MethodCall call, SharedPreferences prefs) async {
+  final item = Map<String, dynamic>.from(call.arguments as Map);
+  if (call.method == 'remember') {
+    await remember(prefs, item);
+    return null;
+  }
+  final root = '${prefs.getString('api') ?? apiDefault}/movies';
+  var slug = item['slug'];
+  if (slug == null) {
+    final movies = await request(root);
+    slug = movies.firstWhere((m) => m['title'] == item['movie'])['slug'];
+  }
+  final episodes = await request('$root/$slug');
+  final current = episodes.firstWhere((r) => r['chapter'] == item['chapter']);
+  if (call.method == 'episodes') {
+    return uniqueEpisodes(
+      episodes,
+      item['sv'],
+    ).map((e) => {...e, 'slug': slug}).toList();
+  }
+  if (call.method == 'variants') {
+    final alternatives = episodes.where(
+      (e) => e['chapter'] == current['chapter'],
+    );
+    final groups = await Future.wait(
+      alternatives.map((e) async {
+        try {
+          return await request('$root/$slug/${e["chapter"]}/${e["sv"]}');
+        } catch (_) {
+          return <RowData>[];
+        }
+      }),
+    );
+    return groups.expand((g) => g).toList();
+  }
+  throw MissingPluginException();
 }
 
 class PlayerApp extends StatelessWidget {
@@ -302,15 +355,7 @@ class _BrowserState extends State<Browser> {
             };
       try {
         await play(entry);
-        final list = recent
-          ..removeWhere(
-            (r) =>
-                r['post'] == entry['post'] && r['chapter'] == entry['chapter'],
-          );
-        await prefs.setStringList(
-          'recent',
-          [entry, ...list].take(30).map(jsonEncode).toList(),
-        );
+        await remember(prefs, entry);
         if (mounted) setState(() {});
       } catch (_) {
         if (mounted) {
@@ -477,6 +522,10 @@ class _BrowserState extends State<Browser> {
                   'Thử tập 172',
                   () => play({
                     'post': 59,
+                    'slug': 'tien-nghich',
+                    'movie': 'Tiên Nghịch',
+                    'label': 'Tập 172',
+                    'title': sources[preferredType ?? 'tiktik'],
                     'chapter': 'tap-172',
                     'sv': preferredSv,
                     'type': preferredType ?? 'tiktik',

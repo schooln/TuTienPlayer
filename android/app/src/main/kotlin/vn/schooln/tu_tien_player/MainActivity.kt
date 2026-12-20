@@ -15,11 +15,18 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
+import org.json.JSONObject
+import java.lang.ref.WeakReference
+
+private var channel = WeakReference<MethodChannel>(null)
+
 class MainActivity : FlutterActivity() {
+    private lateinit var playerChannel: MethodChannel
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
-        MethodChannel(engine.dartExecutor.binaryMessenger, "tutien/player")
-            .setMethodCallHandler { call, result ->
+        playerChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "tutien/player")
+        channel = WeakReference(playerChannel)
+        playerChannel.setMethodCallHandler { call, result ->
                 if (call.method == "open") {
                     val args = call.arguments as? Map<*, *>
                     val post = args?.get("post").toString().toLongOrNull()
@@ -32,9 +39,8 @@ class MainActivity : FlutterActivity() {
                         result.error("invalid", "Thông tin tập không hợp lệ", null)
                         return@setMethodCallHandler
                     }
-                    val page = "https://hhpanda.st/player/player.php?action=dox_ajax_player" +
-                        "&post_id=$post&chapter_st=$chapter&type=$type&sv=$sv"
-                    startActivity(Intent(this, PlayerActivity::class.java).putExtra("player", page))
+                    val item = JSONObject(args)
+                    startActivity(Intent(this, PlayerActivity::class.java).putExtra("item", item.toString()))
                     result.success(null)
                 } else result.notImplemented()
             }
@@ -42,7 +48,8 @@ class MainActivity : FlutterActivity() {
 }
 
 class PlayerActivity : Activity() {
-    private val playerPage by lazy { requireNotNull(intent.getStringExtra("player")) }
+    private lateinit var controls: PlayerControls
+    private val playerPage get() = controls.page
     private var showingError = false
     private lateinit var web: WebView
     private lateinit var pointer: View
@@ -53,6 +60,8 @@ class PlayerActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         web = WebView(this)
+        controls = PlayerControls(this, web, JSONObject(intent.getStringExtra("item")!!),
+            channel.get(), { closeFullscreen() }, { centerPointer() })
         setContentView(web)
         val size = (18 * resources.displayMetrics.density).toInt()
         pointer = View(this).apply {
@@ -64,7 +73,7 @@ class PlayerActivity : Activity() {
             visibility = View.INVISIBLE
         }
         addContentView(pointer, ViewGroup.LayoutParams(size, size))
-        web.post { centerPointer() }
+        controls.install()
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -106,7 +115,7 @@ class PlayerActivity : Activity() {
                 callback = cb
                 addContentView(view, ViewGroup.LayoutParams(-1, -1))
                 pointer.bringToFront()
-                centerPointer()
+                if (controls.cursor) centerPointer()
                 view.requestFocus()
             }
 
@@ -129,6 +138,10 @@ class PlayerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::controls.isInitialized && controls.handle(event)) {
+            if (!controls.cursor) pointer.visibility = View.INVISIBLE
+            return true
+        }
         val key = event.keyCode
         val step = resources.displayMetrics.density * (if (event.repeatCount > 4) 22 else 8)
         if (!::pointer.isInitialized || web.width == 0 ||
@@ -183,7 +196,8 @@ class PlayerActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        if (fullscreen != null) closeFullscreen() else finish()
+        if (controls.cursor) { controls.cursor = false; pointer.visibility = View.INVISIBLE }
+        else if (fullscreen != null) closeFullscreen() else finish()
     }
 
     override fun onPause() {
@@ -202,6 +216,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        controls.dispose()
         pointer.removeCallbacks(hidePointer)
         closeFullscreen()
         (web.parent as? ViewGroup)?.removeView(web)

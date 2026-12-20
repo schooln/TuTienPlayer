@@ -5,6 +5,21 @@ import 'package:tu_tien_player/main.dart';
 
 void main() {
   test(
+    'Player changes update history without overwriting default source',
+    () async {
+      SharedPreferences.setMockInitialValues({sourceKey: '1:tiktik'});
+      final prefs = await SharedPreferences.getInstance();
+      for (final sv in [1, 2]) {
+        await playerRequest(
+          MethodCall('remember', {'post': 59, 'chapter': 'tap-171', 'sv': sv}),
+          prefs,
+        );
+      }
+      expect(prefs.getStringList('recent')!.single, contains('"sv":2'));
+      expect(prefs.getString(sourceKey), '1:tiktik');
+    },
+  );
+  test(
     'Groups duplicate chapters and falls back only for missing episodes',
     () {
       final rows = [

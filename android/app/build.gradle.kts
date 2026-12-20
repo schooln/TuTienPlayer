@@ -4,6 +4,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+dependencies {
+    implementation("androidx.webkit:webkit:1.12.1")
+}
+
 android {
     namespace = "vn.schooln.tu_tien_player"
     compileSdk = flutter.compileSdkVersion

@@ -14,7 +14,21 @@ TUTIEN_BIND=192.168.1.20:8787 cargo run --manifest-path backend/Cargo.toml
 
 2. Giữ tiến trình chạy. Chỉ cho phép cổng 8787 trên mạng riêng tin cậy. Bản này dùng HTTP và chưa có xác thực, không mở cổng ra Internet.
 3. Cài APK lên TV, chọn **Cài đặt → Máy chủ danh mục** rồi nhập `http://192.168.1.20:8787` với địa chỉ đã thay ở bước 1. App lưu địa chỉ trên TV.
-4. Dùng D-pad chọn phim → tập và server (SV) → phiên bản. Đợi player hiện nút Play rồi nhấn OK. D-pad di chuyển con trỏ, giữ để đi nhanh, Back để thoát.
+4. Dùng D-pad chọn phim → tập và server (SV) → phiên bản. Đợi player hiện nút Play rồi nhấn OK.
+
+## Remote khi đang xem
+
+| Phím | Thao tác |
+| --- | --- |
+| Trái / phải | Lùi / tiến 10 giây, giữ để tua liên tục |
+| OK hoặc Play/Pause | Phát hoặc tạm dừng |
+| Lên, Menu | Mở menu tại Danh sách tập |
+| Xuống | Mở menu tại Đổi server / chất lượng |
+| Back | Đóng menu, thoát chế độ con trỏ hoặc rời player |
+
+Menu nhanh tự ẩn sau 8 giây, danh sách sau 18 giây. Có thể bật/tắt tiếng, chọn tập trước/sau, hiện/ẩn thanh điều khiển, tải lại video và bật con trỏ. Trong chế độ con trỏ, bốn phím di chuyển và OK nhấn vào vị trí con trỏ. Trên WebView hỗ trợ chạy script lúc tải tài liệu có thêm tùy chọn tốc độ phát.
+
+Đổi tập hoặc nguồn sẽ tải lại player, có thể cần nhấn OK để phát. Không đảm bảo giữ thời điểm xem. Đổi nguồn trong menu chỉ áp dụng cho phiên xem, không ghi đè mặc định. Danh sách tập và nguồn cần kết nối tới API Rust.
 
 Từ thanh bên, chọn **Cài đặt → Nguồn** để lưu server và phiên bản phát trên TV. Màn hình chi tiết gộp các tập trùng và chia nhóm 50 tập. Chọn SV để đổi server riêng cho phim. Nếu một tập chỉ có trên server khác, tên server sẽ hiện cạnh tập đó. Dấu ✓ đánh dấu các tập có trong lịch sử mở.
 
