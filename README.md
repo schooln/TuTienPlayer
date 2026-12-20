@@ -16,6 +16,8 @@ TUTIEN_BIND=192.168.1.20:8787 cargo run --manifest-path backend/Cargo.toml
 3. Cài APK lên TV, chọn **API** rồi nhập `http://192.168.1.20:8787` với địa chỉ đã thay ở bước 1. App lưu địa chỉ trên TV.
 4. Dùng D-pad chọn phim → tập và server (SV) → phiên bản. Đợi player hiện nút Play rồi nhấn OK. D-pad di chuyển con trỏ, giữ để đi nhanh, Back để thoát.
 
+Chọn **Nguồn** ở đầu màn hình để lưu server và phiên bản phát trên TV. Server ưu tiên hiện trước trong danh sách tập. Khi chọn một tập, app tự mở phiên bản đã lưu nếu có trên server của tập đó. Nếu phát lỗi, nhấn Back rồi chọn **Nguồn** để đổi mặc định hoặc chọn một phiên bản trên lưới để thử riêng lần này. Chọn **Chọn mỗi lần** để tắt tự mở.
+
 Mục Đã mở lưu 30 tập gần nhất trên thiết bị, kể cả khi player không phát được. Không lưu vị trí tua. Yêu thích lưu trên TV và lọc trong danh mục hiện tại. Nếu API ngoại tuyến vẫn có thể thử Tiên Nghịch tập 172 hoặc mở lại từ lịch sử khi TV có Internet.
 
 ## Build và kiểm tra

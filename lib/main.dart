@@ -6,6 +6,18 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 typedef RowData = Map<String, dynamic>;
+const sources = {
+  'tiktik': '1080P V1',
+  'pro': '1080P V2',
+  'vip4k': '4K V1',
+  'vip4kv2': '4K V2',
+};
+const sourceKey = 'defaultSource';
+
+List<RowData> prioritize(List<RowData> rows, int sv) => [
+  ...rows.where((r) => r['sv'] == sv),
+  ...rows.where((r) => r['sv'] != sv),
+];
 const mint = Color(0xff72e6cc);
 const navy = Color(0xff091724);
 const apiDefault = String.fromEnvironment(
@@ -80,6 +92,97 @@ class _BrowserState extends State<Browser> {
   String get slug => widget.movie?['slug'] ?? '';
   bool get home => widget.movie == null;
   RowData? get ep => widget.episode;
+  String? get preferred => prefs.getString(sourceKey);
+  int get preferredSv => int.tryParse(preferred?.split(':').first ?? '') ?? 1;
+  String? get preferredType => preferred?.split(':').last;
+  String get sourceLabel => preferred == null
+      ? 'Chọn mỗi lần'
+      : 'SV$preferredSv · ${sources[preferredType] ?? preferredType}';
+
+  Future<void> chooseDefault() async {
+    final options = <String, String>{'': 'Chọn mỗi lần'};
+    for (final sv in [1, 2]) {
+      for (final entry in sources.entries) {
+        options['$sv:${entry.key}'] = 'SV$sv · ${entry.value}';
+      }
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nguồn phát mặc định'),
+        content: SingleChildScrollView(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final entry in options.entries)
+                button(
+                  '${entry.key == (preferred ?? '') ? '✓ ' : ''}${entry.value}',
+                  () => Navigator.pop(ctx, entry.key),
+                  focus: entry.key == (preferred ?? ''),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice.isEmpty) {
+      await prefs.remove(sourceKey);
+    } else {
+      await prefs.setString(sourceKey, choice);
+    }
+    if (!mounted) return;
+    setState(() => page = 0);
+    if (ep != null && choice.isNotEmpty) {
+      try {
+        if (ep!['sv'] == preferredSv) {
+          await autoPlay(await data);
+        } else {
+          final episodes = await request('$server/movies/$slug');
+          if (!mounted) return;
+          final other = episodes.firstWhere(
+            (e) => e['chapter'] == ep!['chapter'] && e['sv'] == preferredSv,
+          );
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  Browser(prefs, movie: widget.movie, episode: other),
+            ),
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Không mở được nguồn mặc định cho tập này.'),
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> autoPlay(List<RowData> rows) async {
+    if (!mounted ||
+        preferred == null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    for (final row in rows) {
+      if (row['type'] == preferredType) {
+        await select(row);
+        return;
+      }
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Tập này thiếu nguồn mặc định. Hãy chọn nguồn khác.'),
+      ),
+    );
+  }
+
   late Future<List<RowData>> data;
   String filter = '', section = 'Trang chủ';
   int page = 0;
@@ -101,6 +204,9 @@ class _BrowserState extends State<Browser> {
         ? '/$slug'
         : '/$slug/${ep!["chapter"]}/${ep!["sv"]}';
     data = request('$server/movies$path');
+    if (ep != null && preferred != null) {
+      data.then<void>(autoPlay, onError: (Object _) {});
+    }
     page = 0;
   }
 
@@ -157,10 +263,46 @@ class _BrowserState extends State<Browser> {
   }
 
   Future<void> select(RowData item) async {
+    if (home && section == 'Đã mở' && preferred != null) {
+      try {
+        final movies = await data;
+        final movie = movies.firstWhere(
+          (m) => item['slug'] != null
+              ? m['slug'] == item['slug']
+              : m['title'] == item['movie'],
+        );
+        final episodes = await request('$server/movies/${movie["slug"]}');
+        final episode = prioritize(
+          episodes,
+          preferredSv,
+        ).firstWhere((e) => e['chapter'] == item['chapter']);
+        if (!mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => Browser(prefs, movie: movie, episode: episode),
+          ),
+        );
+        if (mounted) setState(() {});
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không tải được nguồn mới. Mở lại nguồn đã lưu.'),
+          ),
+        );
+      }
+    }
     if (ep != null || (home && section == 'Đã mở')) {
       final entry = ep == null
           ? item
-          : {...item, 'movie': widget.movie!['title'], 'label': ep!['title']};
+          : {
+              ...item,
+              'slug': slug,
+              'movie': widget.movie!['title'],
+              'label': ep!['title'],
+            };
       try {
         await play(entry);
         final list = recent
@@ -182,6 +324,7 @@ class _BrowserState extends State<Browser> {
       }
       return;
     }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -226,6 +369,8 @@ class _BrowserState extends State<Browser> {
                     ),
                   ),
                 ),
+                button('Nguồn: $sourceLabel', chooseDefault),
+                const SizedBox(width: 8),
                 if (home) ...[
                   button(
                     filter.isEmpty ? 'Tìm phim' : 'Tìm lại',
@@ -290,8 +435,8 @@ class _BrowserState extends State<Browser> {
                                         () => play({
                                           'post': 59,
                                           'chapter': 'tap-172',
-                                          'sv': 1,
-                                          'type': 'tiktik',
+                                          'sv': preferredSv,
+                                          'type': preferredType ?? 'tiktik',
                                         }),
                                       ),
                                   ],
@@ -305,7 +450,12 @@ class _BrowserState extends State<Browser> {
                             child: CircularProgressIndicator(),
                           );
                         }
-                        return grid(s.requireData);
+                        final rows = s.requireData;
+                        return grid(
+                          !home && ep == null && preferred != null
+                              ? prioritize(rows, preferredSv)
+                              : rows,
+                        );
                       },
                     ),
             ),

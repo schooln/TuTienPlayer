@@ -4,6 +4,43 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tu_tien_player/main.dart';
 
 void main() {
+  test('Preferred server comes first without losing fallback episodes', () {
+    final rows = [
+      {'sv': 1},
+      {'sv': 2},
+      {'sv': 3},
+    ];
+    expect(prioritize(rows, 2), [rows[1], rows[0], rows[2]]);
+  });
+
+  testWidgets('Save, use and clear a default source', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    const channel = MethodChannel('tutien/player');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(PlayerApp(prefs));
+    await tester.pumpAndSettle();
+    Future<void> tap(String text) async {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Nguồn: Chọn mỗi lần');
+    await tap('SV2 · 1080P V2');
+    expect(prefs.getString(sourceKey), '2:pro');
+    await tap('Thử tập 172');
+    expect(calls.single.arguments['sv'], 2);
+    expect(calls.single.arguments['type'], 'pro');
+    await tap('Nguồn: SV2 · 1080P V2');
+    await tap('Chọn mỗi lần');
+    expect(prefs.containsKey(sourceKey), isFalse);
+  });
   testWidgets('Offline menu can launch sample via TV remote', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
