@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tu_tien_player/main.dart';
 
 void main() {
-  testWidgets('Remote opens episode then direct embed', (tester) async {
+  testWidgets('Remote opens iframe then direct embed', (tester) async {
     final calls = <bool>[];
     const channel = MethodChannel('tutien/player');
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -15,6 +15,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await tester.pumpWidget(const PlayerApp());
     await tester.pumpAndSettle();
+    expect(find.text('Phát riêng iframe · HHPanda'), findsOneWidget);
     for (final key in [
       LogicalKeyboardKey.select,
       LogicalKeyboardKey.arrowDown,

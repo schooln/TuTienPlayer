@@ -30,7 +30,7 @@ class MainActivity : FlutterActivity() {
 }
 
 class PlayerActivity : Activity() {
-    private val episode = "https://hhpanda.st/watch-tien-nghich/tap-172-sv1.html"
+    private val playerPage = "https://hhpanda.st/player/player.php?action=dox_ajax_player&post_id=59&chapter_st=tap-172&type=tiktik&sv=1"
     private val embed = "https://streamfree.vip/embed/vt/1t3e5mQp"
     private var showingError = false
     private lateinit var web: WebView
@@ -62,6 +62,18 @@ class PlayerActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false
         }
         web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                if (url != playerPage) return
+                view.evaluateJavascript("""
+                    (function() {
+                        const frame = document.querySelector('iframe.metaframe');
+                        if (!frame) return;
+                        document.body.style.cssText = 'margin:0;background:black;overflow:hidden';
+                        frame.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;border:0';
+                    })()
+                """.trimIndent(), null)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 return uri.scheme != "https" || (request.isForMainFrame &&
@@ -90,7 +102,7 @@ class PlayerActivity : Activity() {
             override fun onHideCustomView() = closeFullscreen()
         }
         web.requestFocus()
-        web.loadUrl(if (intent.getBooleanExtra("direct", false)) embed else episode)
+        web.loadUrl(if (intent.getBooleanExtra("direct", false)) embed else playerPage)
     }
 
     private fun centerPointer() {
@@ -141,9 +153,9 @@ class PlayerActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Không mở được " + request.url.host)
             .setMessage(message)
-            .setPositiveButton(if (direct) "Mở trang HHPanda" else "Thử lại") { _, _ ->
+            .setPositiveButton(if (direct) "Mở iframe" else "Thử lại") { _, _ ->
                 showingError = false
-                web.loadUrl(episode)
+                web.loadUrl(playerPage)
             }
             .setNegativeButton("Quay lại") { _, _ -> finish() }
             .setOnCancelListener { finish() }

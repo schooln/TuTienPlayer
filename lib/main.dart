@@ -53,7 +53,7 @@ class PlayerApp extends StatelessWidget {
                     child: Text(
                       direct
                           ? 'Phát trực tiếp · Streamfree'
-                          : 'Mở trang tập phim · HHPanda',
+                          : 'Phát riêng iframe · HHPanda',
                     ),
                   ),
                 ),
