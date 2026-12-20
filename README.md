@@ -1,4 +1,4 @@
-# Tu Tiên TV
+# Tu Tiên
 
 Ứng dụng Flutter cho Android TV với API Rust (Axum). Danh mục lấy từ trang chủ HHPanda, tìm kiếm trong danh mục hiện có. API lấy metadata, lưu cache trong RAM 10 phút. TV tải poster và phát iframe qua player.php trực tiếp. Không chuyển tiếp video qua Rust.
 
@@ -13,10 +13,12 @@ TUTIEN_BIND=192.168.1.20:8787 cargo run --manifest-path backend/Cargo.toml
 ```
 
 2. Giữ tiến trình chạy. Chỉ cho phép cổng 8787 trên mạng riêng tin cậy. Bản này dùng HTTP và chưa có xác thực, không mở cổng ra Internet.
-3. Cài APK lên TV, chọn **API** rồi nhập `http://192.168.1.20:8787` với địa chỉ đã thay ở bước 1. App lưu địa chỉ trên TV.
+3. Cài APK lên TV, chọn **Cài đặt → Máy chủ danh mục** rồi nhập `http://192.168.1.20:8787` với địa chỉ đã thay ở bước 1. App lưu địa chỉ trên TV.
 4. Dùng D-pad chọn phim → tập và server (SV) → phiên bản. Đợi player hiện nút Play rồi nhấn OK. D-pad di chuyển con trỏ, giữ để đi nhanh, Back để thoát.
 
-Chọn **Nguồn** ở đầu màn hình để lưu server và phiên bản phát trên TV. Server ưu tiên hiện trước trong danh sách tập. Khi chọn một tập, app tự mở phiên bản đã lưu nếu có trên server của tập đó. Nếu phát lỗi, nhấn Back rồi chọn **Nguồn** để đổi mặc định hoặc chọn một phiên bản trên lưới để thử riêng lần này. Chọn **Chọn mỗi lần** để tắt tự mở.
+Từ thanh bên, chọn **Cài đặt → Nguồn** để lưu server và phiên bản phát trên TV. Màn hình chi tiết gộp các tập trùng và chia nhóm 50 tập. Chọn SV để đổi server riêng cho phim. Nếu một tập chỉ có trên server khác, tên server sẽ hiện cạnh tập đó. Dấu ✓ đánh dấu các tập có trong lịch sử mở.
+
+Khi chọn một tập, app tự mở phiên bản đã lưu nếu có trên server của tập đó. Nếu phát lỗi, nhấn Back rồi chọn **Nguồn** để đổi mặc định hoặc chọn một phiên bản trên lưới để thử riêng lần này. Chọn **Chọn mỗi lần** để tắt tự mở.
 
 Mục Đã mở lưu 30 tập gần nhất trên thiết bị, kể cả khi player không phát được. Không lưu vị trí tua. Yêu thích lưu trên TV và lọc trong danh mục hiện tại. Nếu API ngoại tuyến vẫn có thể thử Tiên Nghịch tập 172 hoặc mở lại từ lịch sử khi TV có Internet.
 

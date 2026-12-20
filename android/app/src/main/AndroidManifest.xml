@@ -3,9 +3,9 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <application
-        android:label="Tu Tiên TV"
+        android:label="Tu Tiên"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@drawable/tu_tien">
         <activity android:name=".PlayerActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:screenOrientation="landscape"/>

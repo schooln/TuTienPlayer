@@ -4,6 +4,34 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tu_tien_player/main.dart';
 
 void main() {
+  test(
+    'Groups duplicate chapters and falls back only for missing episodes',
+    () {
+      final rows = [
+        {'chapter': 'tap-10', 'sv': 1},
+        {'chapter': 'tap-2', 'sv': 1},
+        {'chapter': 'tap-10', 'sv': 2},
+      ];
+      expect(uniqueEpisodes(rows, 2), [rows[1], rows[2]]);
+      expect(uniqueEpisodes(rows, 1), [rows[1], rows[0]]);
+    },
+  );
+  testWidgets('Settings and history are accessible without the API', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(PlayerApp(await SharedPreferences.getInstance()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cài đặt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Máy chủ danh mục'), findsOneWidget);
+    await tester.tap(find.text('Đã mở'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chưa có phim'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Thử tập 172'), findsOneWidget);
+  });
   test('Preferred server comes first without losing fallback episodes', () {
     final rows = [
       {'sv': 1},

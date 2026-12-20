@@ -46,7 +46,13 @@ fn parse(path: &str, html: &str) -> Rows {
                     .next()
                     .and_then(|i| i.attr("src"))
                     .filter(|u| u.starts_with("https://hhpanda.st/"));
-                Some(json!({"slug":slug,"title":a.attr("title")?,"poster":poster}))
+                let label = |css| {
+                    a.select(&selector(css))
+                        .next()
+                        .map(|v| v.text().collect::<String>().trim().to_owned())
+                };
+                Some(json!({"slug":slug,"title":a.attr("title")?,"poster":poster,
+                    "latest":label(".episode"),"original":label(".original_title")}))
             })
             .collect();
     }
@@ -62,14 +68,29 @@ fn parse(path: &str, html: &str) -> Rows {
             })
             .collect();
     }
-    doc.select(&selector("a[data-post-id][data-ep][data-sv]")).filter_map(|a|{
+    let mut episodes: Rows = doc.select(&selector("a[data-post-id][data-ep][data-sv]")).filter_map(|a|{
  let chapter=a.attr("data-ep")?;
  let sv=a.attr("data-sv")?.parse::<u32>().ok()?;
  let post=a.attr("data-post-id")?.parse::<u64>().ok()?;
  let page=a.attr("href")?.strip_prefix("https://hhpanda.st/")?;
  if !key(chapter)||!seen.insert(page)||page!=format!("watch-{path}/{chapter}-sv{sv}.html"){return None}
  Some(json!({"post":post,"chapter":chapter,"sv":sv,"title":a.attr("title").unwrap_or(chapter)}))
- }).collect()
+ }).collect();
+    if let Some(first) = episodes.first_mut() {
+        let genres: Vec<_> = doc
+            .select(&selector("a[rel=tag][href*='/the-loai/']"))
+            .map(|a| a.text().collect::<String>())
+            .take(5)
+            .collect();
+        let synopsis = doc
+            .select(&selector(".entry-content article p"))
+            .flat_map(|p| p.text())
+            .collect::<Vec<_>>()
+            .join(" ");
+        first["genres"] = json!(genres);
+        first["synopsis"] = json!(synopsis.trim().chars().take(700).collect::<String>());
+    }
+    episodes
 }
 impl Store {
     async fn rows(&self, path: &str) -> Result<Rows, Code> {
