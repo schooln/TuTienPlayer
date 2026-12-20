@@ -1,12 +1,16 @@
 package vn.schooln.tu_tien_player
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
-import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -26,7 +30,12 @@ class MainActivity : FlutterActivity() {
 }
 
 class PlayerActivity : Activity() {
+    private val episode = "https://hhpanda.st/watch-tien-nghich/tap-172-sv1.html"
+    private val embed = "https://streamfree.vip/embed/vt/1t3e5mQp"
+    private var showingError = false
     private lateinit var web: WebView
+    private lateinit var pointer: View
+    private val hidePointer = Runnable { pointer.visibility = View.INVISIBLE }
     private var fullscreen: View? = null
     private var callback: WebChromeClient.CustomViewCallback? = null
 
@@ -34,6 +43,17 @@ class PlayerActivity : Activity() {
         super.onCreate(state)
         web = WebView(this)
         setContentView(web)
+        val size = (18 * resources.displayMetrics.density).toInt()
+        pointer = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x99009080.toInt())
+                setStroke(3, android.graphics.Color.WHITE)
+            }
+            visibility = View.INVISIBLE
+        }
+        addContentView(pointer, ViewGroup.LayoutParams(size, size))
+        web.post { centerPointer() }
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -49,11 +69,11 @@ class PlayerActivity : Activity() {
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) warn(error.description.toString())
+                if (request.isForMainFrame) warn(request, error.description.toString())
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame) warn("HTTP " + response.statusCode)
+                if (request.isForMainFrame) warn(request, "HTTP " + response.statusCode)
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -62,19 +82,72 @@ class PlayerActivity : Activity() {
                 fullscreen = view
                 callback = cb
                 addContentView(view, ViewGroup.LayoutParams(-1, -1))
+                pointer.bringToFront()
+                centerPointer()
                 view.requestFocus()
             }
 
             override fun onHideCustomView() = closeFullscreen()
         }
         web.requestFocus()
-        web.loadUrl(if (intent.getBooleanExtra("direct", true))
-            "https://streamfree.vip/embed/vt/1t3e5mQp"
-        else "https://hhpanda.st/watch-tien-nghich/tap-172-sv1.html")
+        web.loadUrl(if (intent.getBooleanExtra("direct", false)) embed else episode)
     }
 
-    private fun warn(message: String) {
-        Toast.makeText(this, "$message · Back để chọn lại", Toast.LENGTH_LONG).show()
+    private fun centerPointer() {
+        pointer.x = (web.width - pointer.width) / 2f
+        pointer.y = (web.height - pointer.height) / 2f
+        revealPointer()
+    }
+
+    private fun revealPointer() {
+        pointer.visibility = View.VISIBLE
+        pointer.removeCallbacks(hidePointer)
+        pointer.postDelayed(hidePointer, 3000)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        val step = resources.displayMetrics.density * (if (event.repeatCount > 4) 22 else 8)
+        if (!::pointer.isInitialized || web.width == 0 ||
+            key !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_ENTER)
+            return super.dispatchKeyEvent(event)
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> pointer.x -= step
+            KeyEvent.KEYCODE_DPAD_RIGHT -> pointer.x += step
+            KeyEvent.KEYCODE_DPAD_UP -> pointer.y -= step
+            KeyEvent.KEYCODE_DPAD_DOWN -> pointer.y += step
+            else -> if (event.repeatCount == 0) {
+                val now = SystemClock.uptimeMillis()
+                val target = fullscreen ?: web
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val tap = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action,
+                        pointer.x + pointer.width / 2f, pointer.y + pointer.height / 2f, 0)
+                    target.dispatchTouchEvent(tap)
+                    tap.recycle()
+                }
+            }
+        }
+        pointer.x = pointer.x.coerceIn(0f, (web.width - pointer.width).coerceAtLeast(0).toFloat())
+        pointer.y = pointer.y.coerceIn(0f, (web.height - pointer.height).coerceAtLeast(0).toFloat())
+        revealPointer()
+        return true
+    }
+
+    private fun warn(request: WebResourceRequest, message: String) {
+        if (isFinishing || isDestroyed || showingError) return
+        showingError = true
+        val direct = request.url.host == "streamfree.vip"
+        AlertDialog.Builder(this)
+            .setTitle("Không mở được " + request.url.host)
+            .setMessage(message)
+            .setPositiveButton(if (direct) "Mở trang HHPanda" else "Thử lại") { _, _ ->
+                showingError = false
+                web.loadUrl(episode)
+            }
+            .setNegativeButton("Quay lại") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .show()
     }
 
     private fun closeFullscreen() {
@@ -107,6 +180,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pointer.removeCallbacks(hidePointer)
         closeFullscreen()
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()

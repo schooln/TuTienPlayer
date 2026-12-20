@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tu_tien_player/main.dart';
 
 void main() {
-  testWidgets('Remote opens embed then fallback', (tester) async {
+  testWidgets('Remote opens episode then direct embed', (tester) async {
     final calls = <bool>[];
     const channel = MethodChannel('tutien/player');
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -23,6 +23,6 @@ void main() {
       await tester.sendKeyEvent(key);
       await tester.pumpAndSettle();
     }
-    expect(calls, [true, false]);
+    expect(calls, [false, true]);
   });
 }

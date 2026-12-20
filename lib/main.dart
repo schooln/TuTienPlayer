@@ -27,14 +27,14 @@ class PlayerApp extends StatelessWidget {
             ),
             const Text('Tập 172   •   1080p V1'),
             const SizedBox(height: 32),
-            for (final direct in [true, false])
+            for (final direct in [false, true])
               Padding(
                 padding: const EdgeInsets.all(6),
                 child: SizedBox(
                   width: 310,
                   height: 50,
                   child: FilledButton(
-                    autofocus: direct,
+                    autofocus: !direct,
                     style: ButtonStyle(
                       backgroundColor: WidgetStateProperty.resolveWith(
                         (s) => s.contains(WidgetState.focused)
