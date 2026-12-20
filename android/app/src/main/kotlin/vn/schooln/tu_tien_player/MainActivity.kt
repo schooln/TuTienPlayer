@@ -21,8 +21,20 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "tutien/player")
             .setMethodCallHandler { call, result ->
                 if (call.method == "open") {
-                    startActivity(Intent(this, PlayerActivity::class.java)
-                        .putExtra("direct", call.arguments == true))
+                    val args = call.arguments as? Map<*, *>
+                    val post = args?.get("post").toString().toLongOrNull()
+                    val sv = args?.get("sv").toString().toIntOrNull()
+                    val chapter = args?.get("chapter") as? String
+                    val type = args?.get("type") as? String
+                    val key = Regex("[a-zA-Z0-9_-]{1,159}")
+                    if (post == null || sv == null || chapter == null || type == null ||
+                        !key.matches(chapter) || !key.matches(type)) {
+                        result.error("invalid", "Thông tin tập không hợp lệ", null)
+                        return@setMethodCallHandler
+                    }
+                    val page = "https://hhpanda.st/player/player.php?action=dox_ajax_player" +
+                        "&post_id=$post&chapter_st=$chapter&type=$type&sv=$sv"
+                    startActivity(Intent(this, PlayerActivity::class.java).putExtra("player", page))
                     result.success(null)
                 } else result.notImplemented()
             }
@@ -30,8 +42,7 @@ class MainActivity : FlutterActivity() {
 }
 
 class PlayerActivity : Activity() {
-    private val playerPage = "https://hhpanda.st/player/player.php?action=dox_ajax_player&post_id=59&chapter_st=tap-172&type=tiktik&sv=1"
-    private val embed = "https://streamfree.vip/embed/vt/1t3e5mQp"
+    private val playerPage by lazy { requireNotNull(intent.getStringExtra("player")) }
     private var showingError = false
     private lateinit var web: WebView
     private lateinit var pointer: View
@@ -102,7 +113,7 @@ class PlayerActivity : Activity() {
             override fun onHideCustomView() = closeFullscreen()
         }
         web.requestFocus()
-        web.loadUrl(if (intent.getBooleanExtra("direct", false)) embed else playerPage)
+        web.loadUrl(playerPage)
     }
 
     private fun centerPointer() {
@@ -149,11 +160,10 @@ class PlayerActivity : Activity() {
     private fun warn(request: WebResourceRequest, message: String) {
         if (isFinishing || isDestroyed || showingError) return
         showingError = true
-        val direct = request.url.host == "streamfree.vip"
         AlertDialog.Builder(this)
             .setTitle("Không mở được " + request.url.host)
             .setMessage(message)
-            .setPositiveButton(if (direct) "Mở iframe" else "Thử lại") { _, _ ->
+            .setPositiveButton("Thử lại") { _, _ ->
                 showingError = false
                 web.loadUrl(playerPage)
             }

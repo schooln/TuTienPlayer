@@ -1,34 +1,42 @@
 # Tu Tiên TV
 
-PoC Flutter cho Android TV 9, thử Tiên Nghịch tập 172 (1080p V1).
-Hai URL cố định nằm trong PlayerActivity. Không cần backend để chạy thử.
+Ứng dụng Flutter cho Android TV với API Rust (Axum). Danh mục lấy từ trang chủ HHPanda, tìm kiếm trong danh mục hiện có. API lấy metadata, lưu cache trong RAM 10 phút. TV tải poster và phát iframe qua player.php trực tiếp. Không chuyển tiếp video qua Rust.
 
-## Chạy
+## Chạy trên máy tính và TV cùng mạng
 
-Cài Flutter stable, Android SDK và JDK 21. Kết nối thiết bị hoặc mở giả lập Android TV.
+Cần Rust stable (edition 2024), Flutter stable, Android SDK và JDK 21 nếu tự build APK.
+
+1. Thay 192.168.1.20 bằng IP LAN của máy chạy Rust. Trong thư mục dự án chạy:
 
 ```sh
+TUTIEN_BIND=192.168.1.20:8787 cargo run --manifest-path backend/Cargo.toml
+```
+
+2. Giữ tiến trình chạy. Chỉ cho phép cổng 8787 trên mạng riêng tin cậy. Bản này dùng HTTP và chưa có xác thực, không mở cổng ra Internet.
+3. Cài APK lên TV, chọn **API** rồi nhập `http://192.168.1.20:8787` với địa chỉ đã thay ở bước 1. App lưu địa chỉ trên TV.
+4. Dùng D-pad chọn phim → tập và server (SV) → phiên bản. Đợi player hiện nút Play rồi nhấn OK. D-pad di chuyển con trỏ, giữ để đi nhanh, Back để thoát.
+
+Mục Đã mở lưu 30 tập gần nhất trên thiết bị, kể cả khi player không phát được. Không lưu vị trí tua. Yêu thích lưu trên TV và lọc trong danh mục hiện tại. Nếu API ngoại tuyến vẫn có thể thử Tiên Nghịch tập 172 hoặc mở lại từ lịch sử khi TV có Internet.
+
+## Build và kiểm tra
+
+```sh
+cargo test --manifest-path backend/Cargo.toml
 flutter pub get
 flutter analyze
 flutter test
-flutter run
+flutter build apk --release
+adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
-Để cài thử trên TV, chạy `flutter build apk --release` rồi
-`adb install -r build/app/outputs/flutter-apk/app-release.apk`.
-Bản thử dùng khóa debug, không dùng để phát hành.
+APK release dùng khóa debug để cài thử. Có thể đặt API mặc định khi build bằng `--dart-define=API_URL=http://192.168.1.20:8787`.
 
-## Kiểm tra bằng remote
+Khi dùng giả lập hoặc USB, chạy API với địa chỉ mặc định bằng `cargo run --manifest-path backend/Cargo.toml`, sau đó `adb reverse tcp:8787 tcp:8787`. App mặc định kết nối `http://127.0.0.1:8787`.
 
-1. Chọn “Phát riêng iframe · HHPanda”. Đợi nút Play hiện ra rồi nhấn OK.
-2. Dùng D-pad để di chuyển con trỏ, giữ để đi nhanh. Con trỏ ẩn sau 3 giây.
-3. Iframe đã phủ màn hình. Nhấn Back để trở về menu.
-4. Lựa chọn thứ hai mở riêng Streamfree để so sánh. Khi lỗi HTTP, có thể quay lại hoặc mở iframe.
+## API GET
 
-WebView mở trực tiếp `/player/player.php` của HHPanda. Phản hồi thử nghiệm chỉ chứa iframe Streamfree. App chỉnh kích thước iframe bằng CSS, không tải trang chi tiết tập phim. Tài nguyên bên trong player vẫn do Streamfree quản lý.
+- `/movies` trả slug, tên phim và poster.
+- `/movies/tien-nghich` trả các tập kèm server.
+- `/movies/tien-nghich/tap-172/1` trả các phiên bản player của tập 172 trên SV1.
 
-Trên giả lập Android 9 x86_64 với WebView Chrome 69, iframe phát được hình và phụ đề. Mở URL Streamfree ngoài iframe trả HTTP 400. Chưa xác minh âm thanh, tua và thiết bị TV thật.
-
-Menu do Flutter xử lý. Trong WebView, điều khiển phát phụ thuộc trang web.
-Ứng dụng không tự cấp token hay thay đổi Referer. URL và chính sách nhúng có thể thay đổi.
-Test widget chỉ kiểm tra điều hướng và lệnh gửi sang Android.
+URL và cấu trúc HTML nguồn có thể thay đổi. HTTP 502 khi nguồn lỗi hoặc không tìm thấy dữ liệu. Không có endpoint tải playlist HLS.
