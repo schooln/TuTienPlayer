@@ -2,7 +2,17 @@
 
 Ứng dụng Flutter cho Android TV với API Rust (Axum). Danh mục lấy từ trang chủ HHPanda, tìm kiếm trong danh mục hiện có. API lấy metadata, lưu cache trong RAM 10 phút. TV tải poster và phát iframe qua player.php trực tiếp. Không chuyển tiếp video qua Rust.
 
-## Chạy trên máy tính và TV cùng mạng
+## Dùng bản desktop
+
+Giải nén gói x64 phù hợp và mở TuTienServer (Windows chạy TuTienServer.exe, Linux cần GTK 3). Nếu Linux không giữ quyền chạy, dùng `chmod +x TuTienServer`. Kiểm tra địa chỉ IP của card mạng kết nối với TV, sửa nếu máy có nhiều card mạng. Nhấn **Bật máy chủ**, nhập URL có http:// hiển thị bên dưới vào **Cài đặt → Máy chủ danh mục** trên TV. Giữ cửa sổ chạy trong lúc xem. Nhấn **Dừng máy chủ** hoặc đóng cửa sổ khi dùng xong. Không chạy đồng thời bản dòng lệnh trên cùng IP và cổng. Chỉ dùng trong mạng riêng tin cậy.
+
+Để tự build desktop dùng `cargo build --manifest-path backend/Cargo.toml --features desktop --release` với trình biên dịch C (Linux cần pkg-config và libgtk-3-dev, Windows dùng Rust GNU với MinGW-w64). Không bật feature desktop nếu cần chạy dòng lệnh.
+
+## Danh mục và nguồn web
+
+Danh mục có phân trang, Lịch chiếu chia theo 7 ngày. Nguồn web lưu trên thiết bị. Dùng đường dẫn HTTPS tin cậy, không nhập thông tin đăng nhập hoặc token. URL cố định mở ngay ở mục Nguồn web. Với mẫu như `https://example.org/{slug}/{episode}`, chọn một tập rồi chọn mẫu trong danh sách phiên bản. Với Tiên Nghịch 172, {slug} là tien-nghich, {chapter} là tap-172 và {episode} là 172. Website phải có quy tắc URL tương ứng, cho phép mở trong WebView và không yêu cầu điều hướng sang tên miền khác. Nguồn ngoài dùng con trỏ mặc định và không tự đồng bộ danh mục.
+
+## Chạy dòng lệnh trên máy tính và TV cùng mạng
 
 Cần Rust stable (edition 2024), Flutter stable, Android SDK và JDK 21 nếu tự build APK.
 
@@ -26,7 +36,11 @@ TUTIEN_BIND=192.168.1.20:8787 cargo run --manifest-path backend/Cargo.toml
 | Xuống | Mở menu tại Đổi server / chất lượng |
 | Back | Đóng menu, thoát chế độ con trỏ hoặc rời player |
 
-Menu nhanh tự ẩn sau 8 giây, danh sách sau 18 giây. Có thể bật/tắt tiếng, chọn tập trước/sau, hiện/ẩn thanh điều khiển, tải lại video và bật con trỏ. Trong chế độ con trỏ, bốn phím di chuyển và OK nhấn vào vị trí con trỏ. Trên WebView hỗ trợ chạy script lúc tải tài liệu có thêm tùy chọn tốc độ phát.
+Tua cộng dồn sau mỗi lần nhấn. Sau 850 ms không bấm, ứng dụng thực hiện thay đổi. OK áp dụng ngay, Back hủy. WebView hiện đại nhận một lệnh tua. WebView cũ nhận các phím tắt sau khi chốt (tối đa 5 phút một lượt), độ dài bước phụ thuộc player.
+
+Thanh điều khiển tự ẩn sau 6,5 giây. Dùng trái/phải để di chuyển, OK chọn, Back đóng. Danh sách tập và nguồn tự ẩn sau 18 giây. Có thể bật/tắt tiếng, chọn tập trước/sau, tải lại video và bật con trỏ. Trong chế độ con trỏ, bốn phím di chuyển và OK nhấn vào vị trí con trỏ. Trên WebView hỗ trợ chạy script lúc tải tài liệu có thêm tùy chọn tốc độ phát.
+
+Nếu không muốn tự mở player khi chọn tập, vào **Cài đặt → Xác nhận nguồn trước khi mở**. Nguồn đã lưu vẫn được đánh dấu. Nếu trang không cho phép phát, có thể chọn nguồn khác.
 
 Đổi tập hoặc nguồn sẽ tải lại player, có thể cần nhấn OK để phát. Không đảm bảo giữ thời điểm xem. Đổi nguồn trong menu chỉ áp dụng cho phiên xem, không ghi đè mặc định. Danh sách tập và nguồn cần kết nối tới API Rust.
 
@@ -52,6 +66,9 @@ APK release dùng khóa debug để cài thử. Có thể đặt API mặc đị
 Khi dùng giả lập hoặc USB, chạy API với địa chỉ mặc định bằng `cargo run --manifest-path backend/Cargo.toml`, sau đó `adb reverse tcp:8787 tcp:8787`. App mặc định kết nối `http://127.0.0.1:8787`.
 
 ## API GET
+
+- `/categories` trả các danh mục và lịch chiếu.
+- `/categories/tu-tien/1` trả trang đầu của thể loại Tu Tiên. Số trang nằm ở trường pages của phần tử đầu.
 
 - `/movies` trả slug, tên phim và poster.
 - `/movies/tien-nghich` trả các tập kèm server.

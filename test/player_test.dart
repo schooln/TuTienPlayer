@@ -4,6 +4,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tu_tien_player/main.dart';
 
 void main() {
+  test('Website templates substitute only the path or query', () {
+    expect(validSite('https://example.org/{slug}/{episode}'), isTrue);
+    expect(validSite('https://{slug}.example.org/video'), isFalse);
+    expect(validSite('javascript:foo'), isFalse);
+    expect(validSite('https://name:pass@example.org'), isFalse);
+    expect(
+      siteUrl(
+        'https://example.org/{slug}/{chapter}?n={episode}',
+        'tien-nghich',
+        'tap-172',
+      ),
+      'https://example.org/tien-nghich/tap-172?n=172',
+    );
+  });
   test(
     'Player changes update history without overwriting default source',
     () async {

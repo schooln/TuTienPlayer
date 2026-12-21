@@ -13,6 +13,30 @@ const sources = {
   'vip4kv2': '4K V2',
 };
 const sourceKey = 'defaultSource';
+bool validSite(String url) {
+  if (url.contains('\\') ||
+      url.contains(RegExp(r'\s')) ||
+      url.split('/').take(3).join('/').contains('{')) {
+    return false;
+  }
+  url = siteUrl(url, 'film', 'tap-1');
+  if (url.contains('{') || url.contains('}')) return false;
+  final uri = Uri.tryParse(url);
+  return uri != null &&
+      uri.scheme == 'https' &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty &&
+      uri.host.contains('.') &&
+      InternetAddress.tryParse(uri.host) == null;
+}
+
+String siteUrl(String template, String slug, String chapter) => template
+    .replaceAll('{slug}', Uri.encodeComponent(slug))
+    .replaceAll('{chapter}', Uri.encodeComponent(chapter))
+    .replaceAll(
+      '{episode}',
+      Uri.encodeComponent(chapter.replaceFirst(RegExp('^tap-'), '')),
+    );
 
 List<RowData> prioritize(List<RowData> rows, int sv) => [
   ...rows.where((r) => r['sv'] == sv),
@@ -190,7 +214,9 @@ class _BrowserState extends State<Browser> {
     if (ep != null && choice.isNotEmpty) {
       try {
         if (ep!['sv'] == preferredSv) {
-          await autoPlay(await data);
+          if (!(prefs.getBool('confirmSource') ?? false)) {
+            await autoPlay(await data);
+          }
         } else {
           final episodes = await request('$server/movies/$slug');
           if (!mounted) return;
@@ -256,8 +282,20 @@ class _BrowserState extends State<Browser> {
         ? '/$slug'
         : '/$slug/${ep!["chapter"]}/${ep!["sv"]}';
     data = request('$server/movies$path');
-    if (ep != null && preferred != null) {
-      data.then<void>(autoPlay, onError: (Object _) {});
+    if (ep != null &&
+        preferred != null &&
+        !(prefs.getBool('confirmSource') ?? false)) {
+      final active = data;
+      active.then<void>((rows) async {
+        if (!mounted || active != data) return;
+        final animation = ModalRoute.of(context)?.animation;
+        if (animation != null && !animation.isCompleted) {
+          while (mounted && animation.status == AnimationStatus.forward) {
+            await WidgetsBinding.instance.endOfFrame;
+          }
+        }
+        if (mounted && active == data) await autoPlay(rows);
+      }, onError: (Object _) {});
     }
   }
 
@@ -387,6 +425,9 @@ class _BrowserState extends State<Browser> {
   int featured = 0;
   static const tabs = {
     'Trang chủ': Icons.home_rounded,
+    'Danh mục': Icons.grid_view_rounded,
+    'Lịch chiếu': Icons.calendar_today,
+    'Nguồn web': Icons.public,
     'Tìm phim': Icons.search,
     'Yêu thích': Icons.favorite_outline,
     'Đã mở': Icons.history,
@@ -395,6 +436,11 @@ class _BrowserState extends State<Browser> {
   void go(String tab) {
     setState(() {
       section = tab;
+      selected = null;
+      listing = null;
+      if (tab == 'Danh mục' || tab == 'Lịch chiếu') {
+        categories = request('$server/categories');
+      }
       filter = '';
       featured = 0;
     });
@@ -405,6 +451,11 @@ class _BrowserState extends State<Browser> {
     final ids = favorites;
     if (!ids.remove(film['slug'])) ids.add(film['slug']);
     await prefs.setStringList('favorites', ids);
+    if (ids.contains(film['slug'])) {
+      await prefs.setString('favorite:${film["slug"]}', jsonEncode(film));
+    } else {
+      await prefs.remove('favorite:${film["slug"]}');
+    }
     if (mounted) setState(() {});
   }
 
@@ -437,7 +488,7 @@ class _BrowserState extends State<Browser> {
                     onTap: () => go(tab.key),
                     selected: section == tab.key,
                     child: SizedBox(
-                      height: 56,
+                      height: 48,
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -448,6 +499,8 @@ class _BrowserState extends State<Browser> {
                           ),
                           Text(
                             tab.key,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
                               color: section == tab.key ? mint : Colors.white70,
@@ -465,6 +518,220 @@ class _BrowserState extends State<Browser> {
     ),
   );
 
+  List<RowData> get links => (prefs.getStringList('sites') ?? [])
+      .map((e) => jsonDecode(e) as RowData)
+      .toList();
+  Future<void> editSite([int? index]) async {
+    final rows = links;
+    String title = index == null ? '' : rows[index]['title'];
+    String url = index == null ? 'https://' : rows[index]['url'];
+    final form = GlobalKey<FormState>();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(index == null ? 'Thêm nguồn web' : 'Sửa nguồn web'),
+        content: SingleChildScrollView(
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  initialValue: title,
+                  decoration: const InputDecoration(labelText: 'Tên nguồn'),
+                  onChanged: (s) => title = s.trim(),
+                  validator: (s) => title.isEmpty ? 'Nhập tên nguồn' : null,
+                ),
+                TextFormField(
+                  initialValue: url,
+                  decoration: const InputDecoration(
+                    labelText: 'URL trang phát HTTPS',
+                  ),
+                  onChanged: (s) => url = s.trim(),
+                  validator: (s) => validSite(url)
+                      ? null
+                      : 'Cần URL HTTPS công khai, không chứa mật khẩu',
+                ),
+                const Text(
+                  'Có thể dùng {slug}, {chapter} hoặc {episode} trong đường dẫn. Ví dụ: https://example.org/{slug}/{episode}',
+                  style: TextStyle(fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (index != null)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'delete'),
+              child: const Text('Xóa'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(ctx, 'save');
+            },
+            child: const Text('Lưu'),
+          ),
+        ],
+      ),
+    );
+    if (result == null) return;
+    final site = {'title': title, 'url': url};
+    if (index == null) {
+      rows.add(site);
+    } else if (result == 'delete') {
+      rows.removeAt(index);
+    } else {
+      rows[index] = site;
+    }
+    await prefs.setStringList('sites', rows.map(jsonEncode).toList());
+    if (mounted) setState(() {});
+  }
+
+  Widget websites() {
+    final sites = links;
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        heading('Nguồn web'),
+        const Text(
+          'Lưu liên kết trang phát hoặc trình phát nhúng. Dùng con trỏ để thao tác trên trang.',
+          style: TextStyle(color: Colors.white70),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: button('＋ Thêm nguồn', () => editSite(), focus: true),
+        ),
+        for (int i = 0; i < sites.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: button(
+                    sites[i]['url'].contains('{')
+                        ? 'Mẫu  ·  ${sites[i]["title"]}'
+                        : 'Mở  ·  ${sites[i]["title"]}',
+                    () => sites[i]['url'].contains('{')
+                        ? editSite(i)
+                        : play({
+                            'external': sites[i]['url'],
+                            'movie': sites[i]['title'],
+                          }),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                button('Sửa', () => editSite(i)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<List<RowData>>? categories, listing;
+  RowData? selected;
+  int currentPage = 1;
+  void showCategory(RowData? category, [int n = 1]) {
+    setState(() {
+      selected = category;
+      currentPage = n;
+      listing = category == null
+          ? null
+          : request('$server/categories/${category["id"]}/$n');
+    });
+  }
+
+  Widget categoryView() {
+    final schedule = section == 'Lịch chiếu';
+    return FutureBuilder<List<RowData>>(
+      future: listing ?? categories,
+      builder: (_, s) {
+        if (s.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (s.hasError) {
+          return Center(
+            child: Wrap(
+              spacing: 12,
+              children: [
+                button(
+                  'Tải lại',
+                  () => selected == null
+                      ? go(section)
+                      : showCategory(selected, currentPage),
+                  focus: true,
+                ),
+                if (selected != null)
+                  button('Danh mục', () => showCategory(null)),
+              ],
+            ),
+          );
+        }
+        final rows = s.requireData;
+        if (selected != null) {
+          final pages = rows.firstOrNull?['pages'] as int? ?? 1;
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    button('‹  $section', () => showCategory(null)),
+                    const Spacer(),
+                    if (currentPage > 1)
+                      button(
+                        'Trước',
+                        () => showCategory(selected, currentPage - 1),
+                      ),
+                    Text('   $currentPage / $pages   '),
+                    if (currentPage < pages)
+                      button(
+                        'Sau',
+                        () => showCategory(selected, currentPage + 1),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(child: library(rows)),
+            ],
+          );
+        }
+        final choices = rows.where((r) => r['schedule'] == schedule).toList();
+        return ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            heading(section),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final c in choices)
+                  SizedBox(
+                    width: 165,
+                    height: 58,
+                    child: TvTile(
+                      autofocus: c == choices.first,
+                      onTap: () => showCategory(c),
+                      child: Center(child: Text(c['title'])),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget settings() => ListView(
     padding: const EdgeInsets.all(32),
     children: [
@@ -478,10 +745,18 @@ class _BrowserState extends State<Browser> {
       ),
       const SizedBox(height: 10),
       const Text(
-        'Chọn nguồn mặc định để mở thẳng player khi chọn tập.',
+        'Nếu player từ chối phát, bật xác nhận để chọn lại nguồn.',
         style: TextStyle(color: Colors.white70),
       ),
-      const SizedBox(height: 28),
+      SwitchListTile(
+        title: const Text('Xác nhận nguồn trước khi mở'),
+        value: prefs.getBool('confirmSource') ?? false,
+        onChanged: (value) async {
+          await prefs.setBool('confirmSource', value);
+          if (mounted) setState(() {});
+        },
+      ),
+      const SizedBox(height: 18),
       const Text('Máy chủ danh mục', style: TextStyle(color: mint)),
       const SizedBox(height: 10),
       Align(
@@ -544,7 +819,13 @@ class _BrowserState extends State<Browser> {
   Widget build(BuildContext context) => PopScope(
     canPop: !home || section == 'Trang chủ',
     onPopInvokedWithResult: (popped, _) {
-      if (!popped && home) go('Trang chủ');
+      if (!popped && home) {
+        if (selected != null) {
+          showCategory(null);
+        } else {
+          go('Trang chủ');
+        }
+      }
     },
     child: Scaffold(
       body: SafeArea(
@@ -556,6 +837,11 @@ class _BrowserState extends State<Browser> {
                 future: data,
                 builder: (context, s) {
                   if (home && section == 'Cài đặt') return settings();
+                  if (home && section == 'Nguồn web') return websites();
+                  if (home &&
+                      (section == 'Danh mục' || section == 'Lịch chiếu')) {
+                    return categoryView();
+                  }
                   if (home && section == 'Đã mở') return library(s.data ?? []);
                   if (s.hasError) return errorView();
                   if (s.connectionState != ConnectionState.done) {
@@ -863,6 +1149,16 @@ class _BrowserState extends State<Browser> {
   }
 
   Widget library(List<RowData> movies) {
+    if (section == 'Yêu thích') {
+      final saved = {for (final m in movies) m['slug']: m};
+      for (final id in favorites) {
+        final cached = prefs.getString('favorite:$id');
+        if (cached != null) {
+          saved.putIfAbsent(id, () => jsonDecode(cached) as RowData);
+        }
+      }
+      movies = saved.values.toList();
+    }
     final rows = section == 'Đã mở'
         ? history(movies)
         : movies
@@ -880,7 +1176,7 @@ class _BrowserState extends State<Browser> {
         children: [
           Row(
             children: [
-              Expanded(child: heading(section)),
+              Expanded(child: heading(selected?['title'] ?? section)),
               if (section == 'Tìm phim')
                 button(
                   filter.isEmpty ? 'Nhập tên phim' : filter,
@@ -1040,6 +1336,25 @@ class _BrowserState extends State<Browser> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ),
+            ),
+          for (final site in links.where((s) => s['url'].contains('{')))
+            SizedBox(
+              width: 165,
+              height: 85,
+              child: TvTile(
+                onTap: () => play({
+                  'external': siteUrl(site['url'], slug, ep!['chapter']),
+                  'movie': widget.movie!['title'],
+                  'label': ep!['title'],
+                }),
+                child: Center(
+                  child: Text(
+                    site['title'],
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),

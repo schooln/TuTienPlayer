@@ -1,3 +1,10 @@
+#![cfg_attr(all(feature = "desktop", windows), windows_subsystem = "windows")]
+#[cfg(feature = "desktop")]
+mod desktop;
+#[cfg(feature = "desktop")]
+fn main() {
+    desktop::run();
+}
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -30,9 +37,14 @@ fn parse(path: &str, html: &str) -> Rows {
     let doc = Html::parse_document(html);
     let selector = |s| Selector::parse(s).unwrap();
     let mut seen = HashSet::new();
-    if path.is_empty() {
-        return doc
-            .select(&selector("a.halim-thumb"))
+    if path.is_empty() || path.starts_with("list:") {
+        let css = if path == "list:trending" {
+            "a.halim-trending-link"
+        } else {
+            "a.halim-thumb, a.schedule-item"
+        };
+        let mut films:Rows=doc
+            .select(&selector(css))
             .filter_map(|a| {
                 let slug = a
                     .attr("href")?
@@ -51,10 +63,28 @@ fn parse(path: &str, html: &str) -> Rows {
                         .next()
                         .map(|v| v.text().collect::<String>().trim().to_owned())
                 };
-                Some(json!({"slug":slug,"title":a.attr("title")?,"poster":poster,
-                    "latest":label(".episode"),"original":label(".original_title")}))
+                Some(json!({"slug":slug,"title":a.attr("title").map(str::to_owned).or_else(||label(".schedule-title"))?,"poster":poster,
+                    "latest":label(".episode").or_else(||label(".early-time-sticker")),"original":label(".original_title")}))
             })
             .collect();
+        if path.starts_with("list:") {
+            let pages = doc
+                .select(&selector("a[href*='/page/']"))
+                .filter_map(|a| {
+                    a.attr("href")?
+                        .trim_end_matches('/')
+                        .rsplit('/')
+                        .next()?
+                        .parse::<u16>()
+                        .ok()
+                })
+                .max()
+                .unwrap_or(1);
+            if let Some(first) = films.first_mut() {
+                first["pages"] = json!(pages);
+            }
+        }
+        return films;
     }
     if path.ends_with(".html") {
         return doc
@@ -99,9 +129,20 @@ impl Store {
                 return Ok(data.clone());
             }
         }
-        let html = self
-            .client
-            .get(format!("{ROOT}/{path}"))
+        let target = path.strip_prefix("list:").unwrap_or(path);
+        let req = if let Some(day) = target.strip_prefix("day:") {
+            self.client
+                .post(format!("{ROOT}/wp-admin/admin-ajax.php"))
+                .form(&[
+                    ("action", "dox_schedule_page"),
+                    ("date", day),
+                    ("type", "page"),
+                ])
+        } else {
+            let route = if target == "trending" { "" } else { target };
+            self.client.get(format!("{ROOT}/{route}"))
+        };
+        let html = req
             .send()
             .await
             .and_then(|r| r.error_for_status())
@@ -121,11 +162,63 @@ impl Store {
         Ok(rows)
     }
     async fn episodes(&self, slug: &str) -> Result<Rows, Code> {
-        if !key(slug) || !self.rows("").await?.iter().any(|m| m["slug"] == slug) {
+        if !key(slug) {
             return Err(Code::NOT_FOUND);
         }
         self.rows(slug).await
     }
+}
+const CATEGORIES: &[(&str, &str, &str)] = &[
+    ("all", "Tất cả", ""),
+    ("trending", "Thịnh hành", "trending"),
+    ("new", "Mới cập nhật", "moi-cap-nhat"),
+    ("done", "Hoàn thành", "hoan-thanh"),
+    ("top", "Xem nhiều", "most-viewed"),
+    ("cn", "Trung Quốc", "country/trung-quoc"),
+    ("tu-tien", "Tu Tiên", "the-loai/tu-tien"),
+    ("kiem-hiep", "Kiếm Hiệp", "the-loai/kiem-hiep"),
+    ("co-trang", "Cổ Trang", "the-loai/co-trang"),
+    ("huyen-huyen", "Huyền Huyễn", "the-loai/huyen-huyen"),
+    ("khoa-huyen", "Khoa Huyễn", "the-loai/khoa-huyen"),
+    ("ky-ao", "Kỳ Ảo", "the-loai/ky-ao"),
+    ("huyen-nghi", "Huyền Nghi", "the-loai/huyen-nghi"),
+    ("canh-ky", "Cạnh Kỹ", "the-loai/canh-ky"),
+    ("da-su", "Dã Sử", "the-loai/da-su"),
+    ("do-thi", "Đô Thị", "the-loai/do-thi"),
+    ("dong-nhan", "Đồng Nhân", "the-loai/dong-nhan"),
+    ("day0", "Thứ hai", "day:thu-2"),
+    ("day1", "Thứ ba", "day:thu-3"),
+    ("day2", "Thứ tư", "day:thu-4"),
+    ("day3", "Thứ năm", "day:thu-5"),
+    ("day4", "Thứ sáu", "day:thu-6"),
+    ("day5", "Thứ bảy", "day:thu-7"),
+    ("day6", "Chủ nhật", "day:chu-nhat"),
+];
+async fn categories() -> Json<Rows> {
+    Json(CATEGORIES.iter().map(|(id,name,path)|json!({"id":id,"title":name,"schedule":path.starts_with("day:")})).collect())
+}
+async fn listing(State(db): State<Arc<Store>>, Path((id, n)): Path<(String, u16)>) -> Api {
+    let (_, _, path) = CATEGORIES
+        .iter()
+        .find(|(k, _, _)| *k == id)
+        .ok_or(Code::NOT_FOUND)?;
+    if n == 0 || n > 500 {
+        return Err(Code::NOT_FOUND);
+    }
+    if n > 1 && (*path == "trending" || path.starts_with("day:")) {
+        return Ok(Json(vec![]));
+    }
+    let base = if path.is_empty() {
+        String::new()
+    } else {
+        format!("{path}/")
+    };
+    let route = if n == 1 {
+        path.to_string()
+    } else {
+        format!("{base}page/{n}")
+    };
+    db.rows(&format!("list:{route}")).await.map(Json)
 }
 async fn catalog(State(db): State<Arc<Store>>) -> Api {
     db.rows("").await.map(Json)
@@ -152,25 +245,44 @@ async fn choices(
     }
     Ok(Json(rows))
 }
-#[tokio::main]
-async fn main() {
+fn router() -> Router {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(12))
         .build()
         .unwrap();
-    let app = Router::new()
+    Router::new()
+        .route("/categories", get(categories))
+        .route("/categories/{id}/{page}", get(listing))
         .route("/movies", get(catalog))
         .route("/movies/{slug}", get(episodes))
         .route("/movies/{slug}/{chapter}/{sv}", get(choices))
         .with_state(Arc::new(Store {
             client,
             cache: Mutex::default(),
-        }));
+        }))
+}
+#[cfg(not(feature = "desktop"))]
+#[tokio::main]
+async fn main() {
+    let app = router();
     let addr = std::env::var("TUTIEN_BIND").unwrap_or_else(|_| "127.0.0.1:8787".into());
     let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
     println!("Tu Tien API http://{addr}");
     axum::serve(listener, app).await.unwrap()
+}
+#[test]
+fn catalog_pages_and_schedule() {
+    let films = parse(
+        "list:all",
+        r#"<a class="halim-thumb" title="Test" href="https://hhpanda.st/test"></a><a href="https://hhpanda.st/page/25">25</a>"#,
+    );
+    assert_eq!(films[0]["pages"], 25);
+    let day = parse(
+        "list:day:thu-2",
+        r#"<a class="schedule-item" href="https://hhpanda.st/test"><h3 class="schedule-title">Test</h3></a>"#,
+    );
+    assert_eq!(day[0]["title"], "Test");
 }
 #[test]
 fn valid_episode_only() {

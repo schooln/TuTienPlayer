@@ -23,20 +23,25 @@ internal class PlayerControls(
     private val exitFullscreen: () -> Unit,
     private val showCursor: () -> Unit
 ) {
-    var cursor = false
+    val external = item.has("external")
+    var cursor = external
+    private val bar by lazy { PlaybackBar(activity) }
+    private var pending = 0
+    private val commit = Runnable { applySeek() }
     private var started = false
     private var modern = false
-    private var dialog: AlertDialog? = null
+    private var dialog: android.app.Dialog? = null
     private var toast: Toast? = null
     private var closed = false
     private var generation = 0
     private val hide = Runnable { dialog?.dismiss() }
     private val origin = "https://streamfree.vip"
-    val page: String get() = "https://hhpanda.st/player/player.php?action=dox_ajax_player" +
+    val page: String get() = if(external) item.getString("external") else "https://hhpanda.st/player/player.php?action=dox_ajax_player" +
         "&post_id=" + item.getLong("post") + "&chapter_st=" + android.net.Uri.encode(item.getString("chapter")) +
         "&type=" + android.net.Uri.encode(item.getString("type")) + "&sv=" + item.getInt("sv")
 
     fun install() {
+        if (external) return
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             // Only handle a small set of media actions from the enclosing HHPanda page.
             WebViewCompat.addDocumentStartJavaScript(web, """
@@ -96,10 +101,29 @@ internal class PlayerControls(
         }
     }
 
-    private fun seek(direction: Int) {
-        if (modern) signal("seek",direction*10)
-        else repeat(2) { key(if(direction<0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT) }
-        hint(if(direction<0) "−10 giây" else "+10 giây")
+    private fun seek(direction:Int) {
+        web.removeCallbacks(commit)
+        val limit=if(modern) 3600 else 300
+        pending=(pending+direction*10).coerceIn(-limit,limit)
+        bar.preview(pending)
+        if(pending!=0) web.postDelayed(commit,850)
+    }
+
+    fun cancelSeek(){
+        web.removeCallbacks(commit)
+        if(pending!=0)bar.preview(0)
+        pending=0
+    }
+
+    private fun applySeek(){
+        val delta=pending
+        cancelSeek()
+        if(delta==0 || closed)return
+        // WebView 69 exposes only the player keyboard shortcuts, each worth five seconds.
+        if(modern) signal("seek",delta)
+        else repeat(kotlin.math.abs(delta)/5){
+            key(if(delta<0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+        }
     }
 
     private fun mute() {
@@ -110,6 +134,15 @@ internal class PlayerControls(
         val code = event.keyCode
         val menuKey = code == KeyEvent.KEYCODE_MENU
         if(cursor && !menuKey) return false
+        if(pending!=0){
+            if(code==KeyEvent.KEYCODE_BACK || code==KeyEvent.KEYCODE_DPAD_CENTER || code==KeyEvent.KEYCODE_ENTER){
+                if(event.action==KeyEvent.ACTION_UP) {
+                    if(code==KeyEvent.KEYCODE_BACK || event.isCanceled)cancelSeek() else applySeek()
+                }
+                return true
+            }
+            if(event.isCanceled)cancelSeek()
+        }
         if(code !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER &&
             code !in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND,
@@ -117,6 +150,7 @@ internal class PlayerControls(
                 KeyEvent.KEYCODE_VOLUME_MUTE)) return false
         if (menuKey || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                cancelSeek()
                 cursor = false
                 menu(if (code == KeyEvent.KEYCODE_DPAD_DOWN) 1 else 0)
             }
@@ -139,27 +173,30 @@ internal class PlayerControls(
 
     private fun menu(index: Int) {
         generation++
-        val actions = linkedMapOf<String,()->Unit>(
-            "Danh sách tập" to {episodes(0)},
-            "Đổi server / chất lượng" to {sources()},
-            "Tập kế tiếp" to {episodes(1)},
-            "Tập trước" to {episodes(-1)},
-            "Tắt / bật tiếng" to {mute()},
-            "Phát / tạm dừng" to {toggle()},
-            "Hiện / ẩn thanh điều khiển" to {tapCenter()},
-            "Tải lại video" to {started=false;web.reload()},
-            "Con trỏ • Back để thoát" to {cursor=true;showCursor()}
-        )
-        if(modern) actions["Tốc độ phát"] = {
+        val actions=linkedMapOf<String,()->Unit>()
+        if(!external) {
+            actions["Danh sách tập"]={episodes(0)}
+            actions["Nguồn phát"]={sources()}
+        }
+        actions["Phát / Dừng"]={toggle()}
+        if(!external){
+            actions["Tập trước"]={episodes(-1)}
+            actions["Tập sau"]={episodes(1)}
+        }
+        actions["Âm thanh"]={mute()}
+        if(modern) actions["Tốc độ"]={
             val rates=listOf(0.75,1.0,1.25,1.5,2.0)
             picker("Tốc độ phát",rates.map{"$it ×"},1){signal("speed",rate=rates[it])}
         }
-        actions["Thoát trình phát"] = {activity.finish()}
-        picker(item.optString("movie")+"  ·  "+item.optString("label")+"  ·  SV"+item.optInt("sv")+"  "+item.optString("title"),
-            actions.keys.toList(),index,true){actions.values.elementAt(it)()}
+        actions["Tải lại"]={started=false;web.reload()}
+        actions["Con trỏ"]={cursor=true;showCursor();hint("Back để thoát con trỏ")}
+        actions["Thoát"]={activity.finish()}
+        val details=if(external)android.net.Uri.parse(page).host.orEmpty() else
+            item.optString("label")+"    •    SV"+item.optInt("sv")+"    •    "+item.optString("title")
+        dialog=bar.show(item.optString("movie"),details,actions,index)
     }
 
-    private fun picker(title:String,labels:List<String>,index:Int,quick:Boolean=false,onPick:(Int)->Unit) {
+    private fun picker(title:String,labels:List<String>,index:Int,onPick:(Int)->Unit) {
         if(closed || activity.isFinishing)return
         dialog?.dismiss()
         val builder=AlertDialog.Builder(activity).setTitle(title)
@@ -167,8 +204,7 @@ internal class PlayerControls(
             d.dismiss()
             onPick(i)
         }
-        if(quick)builder.setItems(labels.toTypedArray(),click)
-        else builder.setSingleChoiceItems(labels.toTypedArray(),index,click)
+        builder.setSingleChoiceItems(labels.toTypedArray(),index,click)
         val panel=builder.create()
         dialog=panel
         panel.setOnDismissListener {
@@ -176,7 +212,7 @@ internal class PlayerControls(
         }
         fun reset(){
             web.removeCallbacks(hide)
-            web.postDelayed(hide,if(quick)8000L else 18000L)
+            web.postDelayed(hide,18000L)
         }
         var position = index.coerceAtLeast(0)
         panel.setOnKeyListener { d,code,event ->
@@ -238,7 +274,7 @@ internal class PlayerControls(
         }
     }
 
-    private fun episodes(offset:Int) = load("episodes") { rows ->
+    private fun episodes(offset:Int) = if(external) Unit else load("episodes") { rows ->
         val current=rows.indexOfFirst{ it.optString("chapter")==item.optString("chapter") }
         if(offset==0)picker(item.optString("movie")+"  ·  "+rows.size+" tập",rows.map{it.optString("title")},current){i->openEpisode(rows[i])}
         else if(current<0 || current+offset !in rows.indices)hint(if(offset>0)"Đã đến tập cuối" else "Đây là tập đầu")
@@ -262,6 +298,7 @@ internal class PlayerControls(
     }
 
     private fun switch(next:JSONObject) {
+        cancelSeek()
         started = false
         exitFullscreen()
         for(k in listOf("chapter","post","sv","type","title","label","slug"))if(next.has(k))item.put(k,next.get(k))
@@ -272,6 +309,7 @@ internal class PlayerControls(
     }
 
     fun dispose(){
+        cancelSeek()
         closed=true
         dialog?.dismiss()
         toast?.cancel()
