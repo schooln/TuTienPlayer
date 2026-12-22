@@ -75,3 +75,14 @@ Khi dùng giả lập hoặc USB, chạy API với địa chỉ mặc định b�
 - `/movies/tien-nghich/tap-172/1` trả các phiên bản player của tập 172 trên SV1.
 
 URL và cấu trúc HTML nguồn có thể thay đổi. HTTP 502 khi nguồn lỗi hoặc không tìm thấy dữ liệu. Không có endpoint tải playlist HLS.
+
+### APK cho máy chiếu Android 9
+
+Để thử với trình cài đặt cũ, tạo APK có thêm chữ ký JAR và giải nén thư viện native khi cài. Thao tác này cần dung lượng trống cho cả APK lẫn thư viện. Dùng cùng khóa ký với bản đang cài để giữ dữ liệu khi cập nhật.
+
+```bash
+ORG_GRADLE_PROJECT_projectorCompat=true flutter build apk --release
+cp build/app/outputs/flutter-apk/app-release.apk TuTien-Android9.apk
+```
+
+Nếu máy dùng ARM 32-bit, có thể thêm `--target-platform android-arm` vào lệnh build để giảm kích thước. Chép APK vào bộ nhớ trong trước khi mở. Nếu trình cài thoát, kết nối ADB với máy chiếu rồi chạy `adb install -r TuTien-Android9.apk` và ghi lại mã lỗi. Không gỡ bản cũ khi chưa sao lưu dữ liệu.

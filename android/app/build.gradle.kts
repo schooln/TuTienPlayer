@@ -33,6 +33,15 @@ android {
         versionName = flutter.versionName
     }
 
+    // Optional packaging for older projector installers. Keep the same update key.
+    if (providers.gradleProperty("projectorCompat").orNull == "true") {
+        packaging.jniLibs.useLegacyPackaging = true
+        signingConfigs.getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
