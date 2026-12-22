@@ -36,6 +36,9 @@ android {
     // Optional packaging for older projector installers. Keep the same update key.
     if (providers.gradleProperty("projectorCompat").orNull == "true") {
         packaging.jniLibs.useLegacyPackaging = true
+        if (providers.gradleProperty("target-platform").orNull == "android-arm") {
+            packaging.jniLibs.excludes.addAll(listOf("**/arm64-v8a/*.so", "**/x86_64/*.so"))
+        }
         signingConfigs.getByName("debug") {
             enableV1Signing = true
             enableV2Signing = true
