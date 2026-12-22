@@ -245,7 +245,7 @@ async fn choices(
     }
     Ok(Json(rows))
 }
-fn router() -> Router {
+pub(crate) fn router() -> Router {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(12))

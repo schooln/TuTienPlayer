@@ -86,3 +86,15 @@ cp build/app/outputs/flutter-apk/app-release.apk TuTien-Android9.apk
 ```
 
 Nếu máy dùng ARM 32-bit, có thể thêm `--target-platform android-arm` vào lệnh build để giảm kích thước. Chép APK vào bộ nhớ trong trước khi mở. Nếu trình cài thoát, kết nối ADB với máy chiếu rồi chạy `adb install -r TuTien-Android9.apk` và ghi lại mã lỗi. Không gỡ bản cũ khi chưa sao lưu dữ liệu.
+
+### Tu Tiên Server cho điện thoại Android
+
+Cài APK máy chủ riêng trên điện thoại Android 7 trở lên. Kết nối Wi-Fi riêng cùng TV, mở ứng dụng và chọn **Bật máy chủ**. Nhập URL hiện trên màn hình vào **Cài đặt → Máy chủ danh mục** của TV. API không yêu cầu mật khẩu. Dừng bằng nút trong ứng dụng hoặc thanh thông báo. Nếu đổi IP, bật lại máy chủ và cập nhật URL trên TV.
+
+Build trên Linux với JDK 21, SDK 36 và NDK 28.2.13676358. Bản cài nội bộ dùng khóa debug của máy build.
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+bash server-android/build.sh
+# server-android/build/outputs/apk/release/TuTienServer-release.apk
+```
